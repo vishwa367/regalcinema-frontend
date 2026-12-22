@@ -1,0 +1,80 @@
+name: Deploy Dev
+on:
+  push:
+    branches: [develop]
+  workflow_dispatch:
+    inputs:
+      rollback_digest:
+        description: Existing image digest to redeploy, including sha256 prefix
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: regalcinema-dev
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/develop' && github.repository == 'vishwa367/regalcinema-frontend'
+    environment: dev
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      ACR_NAME: ${{ vars.ACR_NAME }}
+      ACR_SERVER: ${{ vars.ACR_LOGIN_SERVER }}
+      VM_ID: ${{ vars.AZURE_VM_ID }}
+      ROLLBACK_DIGEST: ${{ inputs.rollback_digest }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check deployment configuration
+        run: |
+          [[ "$ACR_NAME" =~ ^[a-z0-9]{5,50}$ ]]
+          [[ "$ACR_SERVER" =~ ^[a-z0-9-]+[.]azurecr[.]io$ ]]
+          [[ -n "$VM_ID" ]]
+          [[ -z "$ROLLBACK_DIGEST" || "$ROLLBACK_DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]]
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Build image
+        if: inputs.rollback_digest == ''
+        env:
+          VITE_AUTH_API: ${{ vars.VITE_AUTH_API }}
+          VITE_CATALOG_API: ${{ vars.VITE_CATALOG_API }}
+          VITE_WALLET_API: ${{ vars.VITE_WALLET_API }}
+          VITE_BOOKING_API: ${{ vars.VITE_BOOKING_API }}
+        run: >
+          docker build --build-arg VITE_AUTH_API --build-arg VITE_CATALOG_API
+          --build-arg VITE_WALLET_API --build-arg VITE_BOOKING_API
+          --tag "$ACR_SERVER/regalcinema-frontend:$GITHUB_SHA" .
+      - name: Scan image
+        if: inputs.rollback_digest == ''
+        uses: aquasecurity/trivy-action@0.35.0
+        with:
+          image-ref: ${{ vars.ACR_LOGIN_SERVER }}/regalcinema-frontend:${{ github.sha }}
+          severity: HIGH,CRITICAL
+          exit-code: '1'
+      - name: Resolve image digest
+        id: image
+        run: |
+          digest="$ROLLBACK_DIGEST"
+          if [[ -z "$digest" ]]; then
+            az acr login --name "$ACR_NAME"
+            image="$ACR_SERVER/regalcinema-frontend:$GITHUB_SHA"
+            docker push "$image"
+            digest=$(az acr repository show --name "$ACR_NAME" --image "regalcinema-frontend:$GITHUB_SHA" --query digest -o tsv)
+          fi
+          [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+          echo "ref=$ACR_SERVER/regalcinema-frontend@$digest" >> "$GITHUB_OUTPUT"
+      - name: Deploy immutable image
+        env:
+          IMAGE: ${{ steps.image.outputs.ref }}
+        run: |
+          output=$(az vm run-command invoke --ids "$VM_ID" --command-id RunShellScript             --scripts @scripts/deploy-dev.sh --parameters "$IMAGE" "$ACR_SERVER"             --query 'value[].message' -o tsv)
+          printf '%s\n' "$output"
+          grep -Fqx "Deployment healthy: $IMAGE" <<< "$output"
