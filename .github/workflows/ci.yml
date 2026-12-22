@@ -16,6 +16,12 @@ jobs:
       - uses: actions/checkout@v4
       - run: bash -n scripts/deploy-dev.sh
       - run: docker build --tag regalcinema-frontend:ci .
+      - name: Scan runtime image
+        uses: aquasecurity/trivy-action@0.35.0
+        with:
+          image-ref: regalcinema-frontend:ci
+          severity: HIGH,CRITICAL
+          exit-code: '1'
       - name: Smoke test container
         run: |
           cid=$(docker run -d -p 127.0.0.1:8080:80 regalcinema-frontend:ci)
