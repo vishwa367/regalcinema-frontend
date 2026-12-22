@@ -7,7 +7,14 @@ registry=${2:?ACR login server required}
 [[ "$image" == "$registry/regalcinema-frontend@"* ]]
 [[ "${image#*@}" =~ ^sha256:[a-f0-9]{64}$ ]]
 
-cloud-init status --wait
+if ! cloud-init status --wait; then
+  printf 'Cloud-init reported errors. Checking the required runtime services.\n' >&2
+fi
+command -v curl jq docker >/dev/null
+if ! systemctl is-active --quiet docker; then
+  echo 'Docker must be active before deploying.' >&2
+  exit 1
+fi
 exec 9>/run/lock/regalcinema-deploy.lock
 flock -n 9
 
