@@ -1,0 +1,23 @@
+name: Application CI
+on:
+  pull_request:
+    branches: [main, develop, 'release/**', 'hotfix/**']
+  push:
+    branches: ['feature/**', 'release/**', 'hotfix/**']
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: Application build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash -n scripts/deploy-dev.sh
+      - run: docker build --tag regalcinema-frontend:ci .
+      - name: Smoke test container
+        run: |
+          cid=$(docker run -d -p 127.0.0.1:8080:80 regalcinema-frontend:ci)
+          trap 'docker rm -f "$cid" >/dev/null' EXIT
+          curl --fail --silent --show-error --retry 10 --retry-all-errors --retry-delay 1 http://127.0.0.1:8080/ >/dev/null
