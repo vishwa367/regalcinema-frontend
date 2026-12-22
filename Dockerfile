@@ -1,10 +1,14 @@
 FROM node:20-alpine AS build
 
 WORKDIR /app
-COPY package.json ./
-RUN npm install
+COPY package.json package-lock.json ./
+RUN npm ci
 COPY . .
 
+ARG VITE_AUTH_API
+ARG VITE_CATALOG_API
+ARG VITE_WALLET_API
+ARG VITE_BOOKING_API
 RUN npm run build
 
 FROM nginx:alpine
