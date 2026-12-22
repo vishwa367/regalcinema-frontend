@@ -28,6 +28,7 @@ jobs:
       ACR_SERVER: ${{ vars.ACR_LOGIN_SERVER }}
       VM_ID: ${{ vars.AZURE_VM_ID }}
       ROLLBACK_DIGEST: ${{ inputs.rollback_digest }}
+      DEV_ROLLBACK_REQUEST: ${{ vars.DEV_ROLLBACK_REQUEST }}
     steps:
       - uses: actions/checkout@v4
       - name: Check deployment configuration
@@ -35,14 +36,19 @@ jobs:
           [[ "$ACR_NAME" =~ ^[a-z0-9]{5,50}$ ]]
           [[ "$ACR_SERVER" =~ ^[a-z0-9-]+[.]azurecr[.]io$ ]]
           [[ -n "$VM_ID" ]]
+          if [[ -z "$ROLLBACK_DIGEST" && "$GITHUB_RUN_ATTEMPT" -gt 1 && "$DEV_ROLLBACK_REQUEST" == "$GITHUB_RUN_ID:"* ]]; then
+            ROLLBACK_DIGEST="${DEV_ROLLBACK_REQUEST#*:}"
+            [[ -n "$ROLLBACK_DIGEST" ]]
+          fi
           [[ -z "$ROLLBACK_DIGEST" || "$ROLLBACK_DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]]
+          echo "ROLLBACK_DIGEST=$ROLLBACK_DIGEST" >> "$GITHUB_ENV"
       - uses: azure/login@v2
         with:
           client-id: ${{ vars.AZURE_CLIENT_ID }}
           tenant-id: ${{ vars.AZURE_TENANT_ID }}
           subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
       - name: Build image
-        if: inputs.rollback_digest == ''
+        if: env.ROLLBACK_DIGEST == ''
         env:
           VITE_AUTH_API: ${{ vars.VITE_AUTH_API }}
           VITE_CATALOG_API: ${{ vars.VITE_CATALOG_API }}
@@ -53,7 +59,7 @@ jobs:
           --build-arg VITE_WALLET_API --build-arg VITE_BOOKING_API
           --tag "$ACR_SERVER/regalcinema-frontend:$GITHUB_SHA" .
       - name: Scan image
-        if: inputs.rollback_digest == ''
+        if: env.ROLLBACK_DIGEST == ''
         uses: aquasecurity/trivy-action@0.35.0
         with:
           image-ref: ${{ vars.ACR_LOGIN_SERVER }}/regalcinema-frontend:${{ github.sha }}
