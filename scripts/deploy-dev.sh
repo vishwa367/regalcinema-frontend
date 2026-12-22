@@ -45,7 +45,7 @@ unset aad_token
 docker pull "$image" >/dev/null
 
 smoke_test() {
-  curl -fsS --retry 10 --retry-connrefused --retry-delay 1 "$1" >/dev/null
+  curl -fsS --retry 10 --retry-all-errors --retry-delay 1 "$1" >/dev/null
 }
 
 docker rm -f "$candidate" >/dev/null 2>&1 || true
