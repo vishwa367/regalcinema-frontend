@@ -37,3 +37,14 @@ docker run -p 8080:80 regalcinema-frontend
 npm install
 npm run dev
 ```
+
+## Roll back Dev
+
+Find the previous healthy image digest in the Deploy Dev job log. Set the
+GitHub `dev` environment variable `DEV_ROLLBACK_REQUEST` to
+`<RUN_ID>:sha256:<DIGEST>`, where `RUN_ID` is the number in the URL of
+the Deploy Dev run you want to rerun. Re-run that job in GitHub Actions. The
+workflow pulls and health-checks the specified image without rebuilding it.
+
+Clear the variable once the rollback completes. The request only applies to
+retries of the named run, so new commits to `develop` deploy normally.
